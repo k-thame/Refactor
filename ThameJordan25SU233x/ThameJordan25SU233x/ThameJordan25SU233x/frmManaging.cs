@@ -3,6 +3,7 @@ using System.Data;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using ACS_JThameM7;
 
@@ -26,28 +27,34 @@ namespace ThameJordan25SU233x
             InitializeComponent();
         }
 
-        private void frmManaging_Load(object sender, EventArgs e)
+        // Made this async so the form shows up right away instead of waiting on the database
+        private async void frmManaging_Load(object sender, EventArgs e)
         {
             this.Shown -= frmManaging_Shown;
             this.Activated -= frmManaging_Activated;
             this.Shown += frmManaging_Shown;
             this.Activated += frmManaging_Activated;
 
-            // Restock threshold alerts
-            DataTable lowStock = db.RestockThreshold();
-            if (lowStock.Rows.Count > 0)
+            RefreshInventoryDGV();
+            UpdateSelectionUI();
+
+            btnMyProfile.Click -= btnMyProfile_Click;
+            btnMyProfile.Click += btnMyProfile_Click;
+
+            // Run the low stock check in the background so it doesnt slow down the form loading
+            DataTable lowStock = await Task.Run(() =>
+                clsBenchmark.Measure<DataTable>(
+                    "RestockThresholdQuery",
+                    () => db.RestockThreshold(),
+                    out long _));
+
+            if (lowStock != null && lowStock.Rows.Count > 0)
             {
                 string message = "Low Stock Alerts:\n\n";
                 foreach (DataRow row in lowStock.Rows)
                     message += $"- {row["ItemName"]} (Qty: {row["Quantity"]}, Threshold: {row["RestockThreshold"]})\n";
                 MessageBox.Show(message, "Restock Needed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
-
-            RefreshInventoryDGV();
-            UpdateSelectionUI();
-
-            btnMyProfile.Click -= btnMyProfile_Click;
-            btnMyProfile.Click += btnMyProfile_Click;
         }
 
         private void frmManaging_Shown(object sender, EventArgs e) { }

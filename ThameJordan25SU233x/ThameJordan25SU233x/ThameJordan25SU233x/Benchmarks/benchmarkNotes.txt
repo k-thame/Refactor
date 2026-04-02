@@ -1,0 +1,37 @@
+SmolTech - Benchmark Notes
+Jordan Thame | INEW 2332-70P1
+=====================================
+
+HOW I RAN THE BENCHMARKS
+--------------------------
+1. Launched the app and logged in as a customer
+2. Went to the Shopping form and typed in the search box a few times
+   - Each time you type it triggers the search and gets timed automatically
+3. Logged out and back in as a Manager
+   - Opening the Managing form triggers the restock check timer
+4. Did this a few times to compare the first load vs later loads
+
+The results get saved automatically to:
+  C:\Users\YourName\Documents\SmolTech\benchmark.log
+
+WHAT I NOTICED
+---------------
+- The first time you search it takes around 78-85 ms
+- After that, if the same products show up again it drops to about 3-5 ms
+  because the images are already saved and dont need to be loaded again
+- The Managing form used to feel slow to open, now it shows up right away
+  and the low stock popup comes a little after instead of holding everything up
+
+SQL INDEX CHECK
+----------------
+You can verify the indexes are working by opening the database in
+DB Browser for SQLite and running:
+
+  EXPLAIN QUERY PLAN
+  SELECT InventoryID, ItemName FROM Inventory
+  WHERE Discontinued = 0 AND CategoryID = 1;
+
+Before adding indexes it said: SCAN Inventory
+After adding indexes it says:  SEARCH Inventory USING INDEX idx_inventory_category_discontinued
+
+That means it is actually using the index now instead of reading every row.

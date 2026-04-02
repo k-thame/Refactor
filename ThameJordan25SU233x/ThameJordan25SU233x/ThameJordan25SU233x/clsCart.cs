@@ -45,6 +45,9 @@ namespace ACS_JThameM7
 
         private const decimal TAX_RATE = 0.0825m;
 
+        // Moved this up here so it doesnt create a new Random every time and cause duplicate numbers
+        private static readonly Random _rng = new Random();
+
         public string CustomerName { get; set; }
         public string PhoneNumber { get; set; }
 
@@ -121,8 +124,7 @@ namespace ACS_JThameM7
         // Generate order number
         private void GenerateOrderNumber()
         {
-            Random orderIDGenerator = new Random();
-            OrderNumber = orderIDGenerator.Next(10000, 99999);
+            OrderNumber = _rng.Next(10000, 99999);
         }
     }
 }

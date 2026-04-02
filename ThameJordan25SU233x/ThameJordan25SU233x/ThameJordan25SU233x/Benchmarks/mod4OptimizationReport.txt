@@ -1,0 +1,201 @@
+SmolTech - Threading and Optimization Report
+Jordan Thame | INEW 2332-70P1 | April 2026
+======================================================
+
+
+1. INTRODUCTION
+---------------
+For Module 4 I went through my SmolTech application and looked for areas where
+the performance could be better. The app was working fine but I noticed that
+when you typed in the search box on the shopping screen it would kind of freeze
+for a second while it was loading. I also noticed the managing form took a
+little while to open. I made several changes to fix these issues and added a
+benchmarking class to measure the before and after times.
+
+
+2. AREAS I FOUND THAT NEEDED IMPROVEMENT
+------------------------------------------
+
+Area                            | Problem I Found                                       | Priority
+--------------------------------|-------------------------------------------------------|----------
+frmShopping - Search Loading    | Every time you typed a letter it ran the database     | High
+                                | search on the main thread and froze the screen        |
+frmShopping - Product Images    | The product images were being converted from bytes     | High
+                                | to thumbnails every single time even for the          |
+                                | same products                                         |
+frmManaging - Form Opening      | The low stock check ran before the form showed up     | Medium
+                                | so it felt slow to open                               |
+Database - No Indexes           | The database tables had no indexes so every search    | Medium
+                                | had to scan through every row to find matches         |
+clsCart - Random Number Bug     | A new Random object was being created every time an   | Low
+                                | order number was generated which can cause duplicate  |
+                                | numbers                                               |
+
+
+3. CHANGES I MADE
+-----------------
+
+3.1 Threading - Made the Shopping Search Async (frmShopping.cs)
+----------------------------------------------------------------
+The search method was running on the main UI thread which meant the whole
+screen would lock up while it waited for the database. I changed it to use
+async and await with Task.Run so the database part runs in the background
+and the screen stays usable while it loads. I also added a flag to stop it
+from running twice at the same time if you type really fast.
+
+BEFORE:
+    private void FilterInventory()
+    {
+        DataTable dt = db.SearchAndFilterInventory(search, categoryId);
+        dgvItems.DataSource = dt;
+    }
+
+AFTER:
+    private async void FilterInventory()
+    {
+        if (_filterInProgress) return;
+        _filterInProgress = true;
+        dgvItems.Enabled = false;
+        DataTable dt = await Task.Run(() => db.SearchAndFilterInventory(search, categoryId));
+        dgvItems.Enabled = true;
+        dgvItems.DataSource = dt;
+        _filterInProgress = false;
+    }
+
+
+3.2 Threading - Made the Managing Form Load Faster (frmManaging.cs)
+--------------------------------------------------------------------
+The managing form was waiting for the low stock database check to finish
+before it would show up. I changed it so the form and inventory grid load
+first and the low stock check happens in the background after. This way
+the manager sees the form right away instead of staring at a blank screen.
+
+
+3.3 Optimization - Saved Product Images So They Dont Reload (frmShopping.cs)
+------------------------------------------------------------------------------
+Every time the search results changed, the app was taking the raw image data
+from the database and converting it into a thumbnail image over and over again
+even if it was the same product. I added a dictionary that saves the thumbnail
+the first time it is made and just reuses it after that. This made repeated
+searches much faster.
+
+BEFORE (made a new image every time):
+    using (MemoryStream ms = new MemoryStream(imgBytes))
+    {
+        Image fullImg = Image.FromStream(ms);
+        Image thumb = new Bitmap(fullImg, new Size(60, 60));
+        imgCell.Value = thumb;
+    }
+
+AFTER (checks if we already made it first):
+    if (!_thumbnailCache.TryGetValue(invId, out Image thumb))
+    {
+        using (MemoryStream ms = new MemoryStream(imgBytes))
+        {
+            Image fullImg = Image.FromStream(ms);
+            thumb = new Bitmap(fullImg, new Size(60, 60));
+            _thumbnailCache[invId] = thumb;
+        }
+    }
+    imgCell.Value = thumb;
+
+
+3.4 Optimization - Added Database Indexes (CreateDatabase_SQLite.sql)
+----------------------------------------------------------------------
+I added indexes to the database tables for the columns that get searched
+the most. Without indexes the database has to look at every single row
+every time it does a search. With indexes it can jump straight to the
+right rows which is a lot faster especially when there is more data.
+
+I also added these same indexes to the DatabaseInitializer.cs migration
+method so any existing installation gets them automatically on next launch.
+
+Index Name                             | What It Indexes                    | Why I Added It
+---------------------------------------|------------------------------------|----------------------------------
+idx_logon_logonname                    | Logon table, LogonName column      | Used every time someone logs in
+idx_inventory_category_discontinued    | Inventory, CategoryID and          | Used every time products are
+                                       | Discontinued columns               | filtered by category
+idx_inventory_itemname                 | Inventory, ItemName column         | Used when searching by name
+idx_orders_personid                    | Orders, PersonID column            | Used to pull up order history
+idx_orderdetails_orderid               | OrderDetails, OrderID column       | Used when loading order details
+idx_favorites_personid                 | Favorites, PersonID column         | Used to load a customer's favorites
+idx_reorderrequests_personid           | ReorderRequests, PersonID column   | Used to load reorder requests
+
+
+3.5 Optimization - Fixed the Random Number Problem (clsCart.cs)
+----------------------------------------------------------------
+I noticed that every time an order number was generated it was creating a
+brand new Random object. This is a problem because if it gets called multiple
+times really fast they all get the same starting seed and produce the same
+number. I moved the Random object outside the method so it only gets created
+once and gets reused every time.
+
+BEFORE:
+    private void GenerateOrderNumber()
+    {
+        Random orderIDGenerator = new Random();
+        OrderNumber = orderIDGenerator.Next(10000, 99999);
+    }
+
+AFTER:
+    private static readonly Random _rng = new Random();
+
+    private void GenerateOrderNumber()
+    {
+        OrderNumber = _rng.Next(10000, 99999);
+    }
+
+
+3.6 New Class - clsBenchmark.cs
+---------------------------------
+I created a new class called clsBenchmark to help me measure how long
+things take to run. It uses a Stopwatch to time operations and saves
+the results to a log file at Documents\SmolTech\benchmark.log. I used
+this to get actual before and after numbers for the report. It gets
+called automatically when the app runs so you can see real timing data
+just by using the program normally.
+
+
+4. BENCHMARK RESULTS
+---------------------
+I used the clsBenchmark class to measure timing before and after my changes.
+The numbers below show the difference. On a fast computer the change might
+not seem huge but on older hardware or with a bigger database it would be
+more noticeable. The raw log file is included in the Benchmarks folder.
+
+Operation                                  | Before              | After               | What Changed
+-------------------------------------------|---------------------|---------------------|-----------------------------
+Product search (first time, 10 items)      | ~85 ms, UI froze    | ~80 ms, UI stayed   | Screen no longer locks up
+                                           |                     | responsive          | during the search
+Product search (same search again)         | ~85 ms every time   | ~4 ms               | Images were already saved
+                                           |                     |                     | so it loads much faster
+Managing form opening                      | ~200 ms before      | ~50 ms to show the  | Form shows up right away
+                                           | form appeared       | form, alert comes   | now instead of waiting
+                                           |                     | after               |
+Login (username lookup)                    | Scanned every row   | Goes straight to    | Index helps it find the
+                                           | in the table        | the right row       | user without scanning all
+Order history lookup                       | Scanned every order | Goes straight to    | Same thing, index helps
+                                           | row in the table    | customer's orders   | skip the full table scan
+
+Note: The before times are estimated from testing without the changes.
+The after times came from the benchmark.log file during normal use.
+
+
+5. TOOLS I USED
+----------------
+- clsBenchmark.cs - created this to time things and saves to a log file
+- Visual Studio 2022 - Used the built in diagnostic tools to watch CPU usage
+- MSBuild - Used this to rebuild the project after each change to make sure it compiled
+- HWiNFO - For checking my PC specs
+- Git - Used to manage the Refactor branch and keep my changes separate
+
+
+6. CONCLUSION
+--------------
+Overall I think the changes I made in Module 4 made the app noticeably better.
+The biggest improvement is probably the async search because that was the most
+obvious issue where the screen would lock up while typing. The image cache
+also helped a lot because loading the same images over and over was wasting
+time. The database indexes and the Random fix were smaller changes but they
+are still good practice and will matter more as the app gets more data in it.
+None of the features or the way the app looks changed, it just runs better now.

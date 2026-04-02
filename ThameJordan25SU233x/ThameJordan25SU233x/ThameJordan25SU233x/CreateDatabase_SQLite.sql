@@ -192,5 +192,34 @@ CREATE TABLE IF NOT EXISTS ReorderRequestItems (
 );
 
 -- ============================================================
+--  Performance Indexes  (Module 4 — Refactor)
+--  Speeds up the most frequent queries:
+--    • Login lookup by username
+--    • Inventory search/filter by category and discontinued flag
+--    • Order history lookup by customer
+--    • Favorites and reorder request lookup by customer
+-- ============================================================
+CREATE INDEX IF NOT EXISTS idx_logon_logonname
+    ON Logon(LogonName);
+
+CREATE INDEX IF NOT EXISTS idx_inventory_category_discontinued
+    ON Inventory(CategoryID, Discontinued);
+
+CREATE INDEX IF NOT EXISTS idx_inventory_itemname
+    ON Inventory(ItemName);
+
+CREATE INDEX IF NOT EXISTS idx_orders_personid
+    ON Orders(PersonID);
+
+CREATE INDEX IF NOT EXISTS idx_orderdetails_orderid
+    ON OrderDetails(OrderID);
+
+CREATE INDEX IF NOT EXISTS idx_favorites_personid
+    ON Favorites(PersonID);
+
+CREATE INDEX IF NOT EXISTS idx_reorderrequests_personid
+    ON ReorderRequests(PersonID);
+
+-- ============================================================
 --  End of schema
 -- ============================================================
