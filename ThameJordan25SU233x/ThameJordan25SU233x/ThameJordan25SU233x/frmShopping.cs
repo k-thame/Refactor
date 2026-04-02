@@ -6,6 +6,7 @@ using System.Data;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace ThameJordan25SU233x
@@ -15,6 +16,12 @@ namespace ThameJordan25SU233x
         private DataTable fullImageData;
         private readonly clsSQL db = new clsSQL();
         private readonly string _personID;
+
+        // I made this to save the product images so we dont have to reload them every time
+        private static readonly Dictionary<int, Image> _thumbnailCache = new Dictionary<int, Image>();
+
+        // This stops the search from running again if it is already loading
+        private bool _filterInProgress = false;
 
         // POS context
         public bool IsPOSSale { get; set; } = false;
@@ -69,23 +76,49 @@ namespace ThameJordan25SU233x
             cbxCategories.SelectedIndex = 0;
         }
 
-        private void FilterInventory()
+        // I made this async so the screen doesnt freeze up when searching for products
+        private async void FilterInventory()
         {
+            if (_filterInProgress) return;
+            _filterInProgress = true;
+
             string search = tbxSearch.Text.Trim();
-            int? categoryId = cbxCategories.SelectedValue == null || cbxCategories.SelectedValue is DBNull ? null : (int?)Convert.ToInt32(cbxCategories.SelectedValue);
-            DataTable dt = db.SearchAndFilterInventory(search, categoryId);
+            int? categoryId = cbxCategories.SelectedValue == null || cbxCategories.SelectedValue is DBNull
+                ? null
+                : (int?)Convert.ToInt32(cbxCategories.SelectedValue);
+
+            dgvItems.Enabled = false;
+            Cursor = Cursors.WaitCursor;
+
+            DataTable dt;
+            try
+            {
+                dt = await Task.Run(() =>
+                {
+                    long ms;
+                    return clsBenchmark.Measure<DataTable>(
+                        "SearchAndFilterInventory",
+                        () => db.SearchAndFilterInventory(search, categoryId),
+                        out ms);
+                });
+            }
+            finally
+            {
+                dgvItems.Enabled = true;
+                Cursor = Cursors.Default;
+                _filterInProgress = false;
+            }
+
             fullImageData = dt;
             dgvItems.Columns.Clear();
-            DataGridViewImageColumn imageCol = new DataGridViewImageColumn
+            dgvItems.Columns.Add(new DataGridViewImageColumn
             {
                 Name = "ProductImage",
                 HeaderText = "Product Image",
                 ImageLayout = DataGridViewImageCellLayout.Zoom
-            };
-            dgvItems.Columns.Add(imageCol);
+            });
             dgvItems.DataSource = dt;
 
-            // Manually call formatting
             dgvItems_DataBindingComplete(dgvItems, new DataGridViewBindingCompleteEventArgs(ListChangedType.Reset));
         }
 
@@ -219,15 +252,21 @@ namespace ThameJordan25SU233x
             {
                 if (i >= fullImageData.Rows.Count) break;
                 byte[] imgBytes = fullImageData.Rows[i]["ItemImage"] as byte[];
-                if (imgBytes != null && dgvItems.Rows[i].Cells["ProductImage"] is DataGridViewImageCell imgCell)
+                if (imgBytes == null) continue;
+                if (!(dgvItems.Rows[i].Cells["ProductImage"] is DataGridViewImageCell imgCell)) continue;
+
+                // Check if we already made this thumbnail before, if so just reuse it
+                int invId = Convert.ToInt32(fullImageData.Rows[i]["InventoryID"]);
+                if (!_thumbnailCache.TryGetValue(invId, out Image thumb))
                 {
                     using (MemoryStream ms = new MemoryStream(imgBytes))
                     {
                         Image fullImg = Image.FromStream(ms);
-                        Image thumb = new Bitmap(fullImg, new Size(60, 60));
-                        imgCell.Value = thumb;
+                        thumb = new Bitmap(fullImg, new Size(60, 60));
+                        _thumbnailCache[invId] = thumb;
                     }
                 }
+                imgCell.Value = thumb;
             }
         }
 

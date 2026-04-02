@@ -66,6 +66,7 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="clsBenchmark.cs" />
     <Compile Include="clsCart.cs" />
     <Compile Include="clsHTML.cs" />
     <Compile Include="clsLogon.cs" />

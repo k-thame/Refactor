@@ -78,7 +78,16 @@ namespace ThameJordan25SU233x
                     RequestID     INTEGER NOT NULL REFERENCES ReorderRequests(RequestID),
                     InventoryID   INTEGER NOT NULL REFERENCES Inventory(InventoryID),
                     Quantity      INTEGER NOT NULL DEFAULT 1
-                )"
+                )",
+
+                // Module 4 — Performance indexes
+                "CREATE INDEX IF NOT EXISTS idx_logon_logonname ON Logon(LogonName)",
+                "CREATE INDEX IF NOT EXISTS idx_inventory_category_discontinued ON Inventory(CategoryID, Discontinued)",
+                "CREATE INDEX IF NOT EXISTS idx_inventory_itemname ON Inventory(ItemName)",
+                "CREATE INDEX IF NOT EXISTS idx_orders_personid ON Orders(PersonID)",
+                "CREATE INDEX IF NOT EXISTS idx_orderdetails_orderid ON OrderDetails(OrderID)",
+                "CREATE INDEX IF NOT EXISTS idx_favorites_personid ON Favorites(PersonID)",
+                "CREATE INDEX IF NOT EXISTS idx_reorderrequests_personid ON ReorderRequests(PersonID)"
             };
 
             try
